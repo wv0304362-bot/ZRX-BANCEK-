@@ -12,11 +12,11 @@ const NodeCache = require('node-cache');
 const fs = require('fs');
 const path = require('path');
 
-// Token do seu bot Telegram
 const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAEvM6rnxsvZlmPkZs0HpGbyRI58QAZz_YY";
 const bot = new Telegraf(TG_TOKEN);
 
-// (Opcional) URL de uma imagem/banner para aparecer em cima do menu
+// Coloque 17ad045116efdbe9501827cb52d77442.jpg na mesma pasta do index.js (ou informe MENU_IMAGE_PATH)
+const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
 const BANNER_URL = process.env.BANNER_URL || "";
 
 const msgRetryCounterCache = new NodeCache();
@@ -27,40 +27,58 @@ let statusConexaoAtual = "OFFLINE";
 let ultimoCodigoGerado = "--------";
 let chatAtivoId = null;
 
-// Guarda quais usuários estão no passo de digitar o número após apertar o botão
 const aguardandoNumero = new Set();
 
 function buildLayoutHtml() {
     return [
         "🕸 <b>TG × Baileys Connector</b>",
-        "",
         "Hello — <b>Multi-Session Bridge</b>",
         "",
-        "<blockquote>This bot manages your WhatsApp connection via Baileys pairing code (8 digits) directly from Telegram.</blockquote>",
+        "<blockquote>Conexão WhatsApp via Baileys (código de 8 dígitos) direto pelo Telegram.</blockquote>",
         "",
-        "<pre>",
-        "Information  | Details",
-        "-------------+--------------",
-        "Engine       | Baileys",
-        "Version      | 2.0",
-        "Type         | Main Bot",
-        "Mode Bot     | Private",
-        `Status       | ${statusConexaoAtual}`,
-        `Last Code    | ${ultimoCodigoGerado}`,
-        "</pre>"
+        `<b>Engine:</b> <code>Baileys</code>`,
+        `<b>Version:</b> <code>2.0</code>`,
+        `<b>Type:</b> <code>Main Bot</code>`,
+        `<b>Mode Bot:</b> <code>Private</code>`,
+        `<b>Status:</b> <code>${statusConexaoAtual}</code>`,
+        `<b>Code:</b> <code>${ultimoCodigoGerado}</code>`
     ].join("\n");
 }
 
 function buildMenuKeyboard() {
-    return Markup.inlineKeyboard([
+    const rowCopy = ultimoCodigoGerado !== "--------"
+        ? [{ text: "📋 Copiar Código", copy_text: { text: ultimoCodigoGerado.replace("-", "") } }]
+        : [];
+
+    const rows = [
         [Markup.button.callback("🔗 Conectar (Código 8 dígitos)", "wa_conectar")],
-        [Markup.button.callback("🔄 Atualizar Status", "wa_status"), Markup.button.callback("🔌 Desconectar / Limpar", "wa_limpar")]
-    ]);
+        [
+            Markup.button.callback("🔄 Atualizar Status", "wa_status"),
+            Markup.button.callback("🔌 Desconectar / Limpar", "wa_limpar")
+        ]
+    ];
+
+    if (rowCopy.length) {
+        rows.splice(1, 0, rowCopy);
+    }
+
+    return { reply_markup: { inline_keyboard: rows } };
+}
+
+function getMenuPhotoSource() {
+    if (fs.existsSync(MENU_IMAGE_PATH)) {
+        return { source: fs.createReadStream(MENU_IMAGE_PATH) };
+    }
+    if (BANNER_URL) {
+        return BANNER_URL;
+    }
+    return null;
 }
 
 async function enviarLayout(ctx, editar = false) {
     const html = buildLayoutHtml();
-    const extra = { parse_mode: 'HTML', ...buildMenuKeyboard() };
+    const keyboard = buildMenuKeyboard();
+    const extra = { parse_mode: 'HTML', ...keyboard };
 
     if (editar && ctx.callbackQuery?.message) {
         try {
@@ -71,12 +89,13 @@ async function enviarLayout(ctx, editar = false) {
             }
             return;
         } catch (e) {
-            // Ignora erro caso o conteúdo não tenha mudado
+            // Ignora erro caso o conteúdo seja idêntico
         }
     }
 
-    if (BANNER_URL) {
-        await ctx.replyWithPhoto(BANNER_URL, { caption: html, ...extra });
+    const photo = getMenuPhotoSource();
+    if (photo) {
+        await ctx.replyWithPhoto(photo, { caption: html, ...extra });
     } else {
         await ctx.reply(html, extra);
     }
@@ -167,14 +186,12 @@ async function iniciarWhatsApp(numeroTelefone, chatId = null) {
     return ultimoCodigoGerado;
 }
 
-// /start mostra o menu
 bot.start(async (ctx) => {
     chatAtivoId = ctx.chat.id;
     aguardandoNumero.delete(ctx.from.id);
     await enviarLayout(ctx, false);
 });
 
-// Botão: Conectar (Código 8 dígitos)
 bot.action('wa_conectar', async (ctx) => {
     await ctx.answerCbQuery();
     chatAtivoId = ctx.chat.id;
@@ -186,13 +203,11 @@ bot.action('wa_conectar', async (ctx) => {
     );
 });
 
-// Botão: Atualizar Status
 bot.action('wa_status', async (ctx) => {
     await ctx.answerCbQuery('Atualizado!');
     await enviarLayout(ctx, true);
 });
 
-// Botão: Desconectar / Limpar sessão
 bot.action('wa_limpar', async (ctx) => {
     await ctx.answerCbQuery('Limpando sessão...');
     try {
@@ -213,7 +228,6 @@ bot.action('wa_limpar', async (ctx) => {
     }
 });
 
-// Escuta o número enviado pela pessoa após clicar no botão
 bot.on('text', async (ctx) => {
     if (!aguardandoNumero.has(ctx.from.id)) return;
 
@@ -230,7 +244,7 @@ bot.on('text', async (ctx) => {
         const codigo = await iniciarWhatsApp(numeroLimpo, ctx.chat.id);
         await ctx.reply(
             `✅ <b>Código de pareamento gerado:</b>\n\n<code>${codigo}</code>\n\nNo WhatsApp, vá em <b>Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b> e digite o código acima.`,
-            { parse_mode: 'HTML' }
+            { parse_mode: 'HTML', ...buildMenuKeyboard() }
         );
     } catch (err) {
         statusConexaoAtual = "OFFLINE";
