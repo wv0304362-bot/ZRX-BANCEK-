@@ -17,6 +17,7 @@ const bot = new Telegraf(TG_TOKEN);
 
 const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
 const BANNER_URL = process.env.BANNER_URL || "";
+const ENABLE_COPY_BUTTON = process.env.ENABLE_COPY_BUTTON === "true";
 
 const msgRetryCounterCache = new NodeCache();
 
@@ -85,9 +86,12 @@ function buildMenuKeyboard() {
     ];
 
     if (ultimoCodigoGerado !== "--------") {
-        rows.push([
-            { text: "📋 Copiar Código", copy_text: { text: ultimoCodigoGerado.replace("-", "") } }
-        ]);
+        const codigoLimpo = ultimoCodigoGerado.replace(/-/g, "");
+        if (ENABLE_COPY_BUTTON) {
+            rows.push([{ text: "📋 Copiar Código", copy_text: { text: codigoLimpo } }]);
+        } else {
+            rows.push([Markup.button.callback(`📋 Código: ${ultimoCodigoGerado}`, "wa_ver_codigo")]);
+        }
     }
 
     rows.push([Markup.button.callback("🔌 Desconectar / Limpar", "wa_limpar")]);
@@ -96,8 +100,12 @@ function buildMenuKeyboard() {
 }
 
 function getMenuPhotoSource() {
-    if (fs.existsSync(MENU_IMAGE_PATH)) {
-        return { source: fs.createReadStream(MENU_IMAGE_PATH) };
+    try {
+        if (fs.existsSync(MENU_IMAGE_PATH)) {
+            return { source: fs.readFileSync(MENU_IMAGE_PATH) };
+        }
+    } catch (e) {
+        console.error("Erro ao ler MENU_IMAGE_PATH:", e.message);
     }
     if (BANNER_URL) {
         return BANNER_URL;
@@ -120,16 +128,21 @@ async function enviarLayout(ctx, editar = false) {
             }
             return;
         } catch (e) {
-            // Ignora erro caso o conteúdo seja idêntico
+            // Ignora erro caso o conteúdo seja idêntico ou não editável
         }
     }
 
     const photo = getMenuPhotoSource();
     if (photo) {
-        await ctx.replyWithPhoto(photo, { caption: html, ...extra });
-    } else {
-        await ctx.reply(html, extra);
+        try {
+            await ctx.replyWithPhoto(photo, { caption: html, ...extra });
+            return;
+        } catch (e) {
+            console.error("Falha ao enviar foto do menu, usando fallback em texto:", e.message);
+        }
     }
+
+    await ctx.reply(html, extra);
 }
 
 async function iniciarWhatsApp(numeroTelefone, chatId = null) {
@@ -217,10 +230,19 @@ async function iniciarWhatsApp(numeroTelefone, chatId = null) {
     return ultimoCodigoGerado;
 }
 
+bot.catch((err, ctx) => {
+    console.error(`[TG ERRO] update=${ctx?.updateType}:`, err);
+});
+
 bot.start(async (ctx) => {
+    console.log(`[TG] /start de ${ctx.from?.id} (${ctx.from?.first_name})`);
     chatAtivoId = ctx.chat.id;
     aguardandoNumero.delete(ctx.from.id);
     await enviarLayout(ctx, false);
+});
+
+bot.action('wa_ver_codigo', async (ctx) => {
+    await ctx.answerCbQuery(`Código: ${ultimoCodigoGerado}`, { show_alert: true });
 });
 
 bot.action('wa_conectar', async (ctx) => {
@@ -278,9 +300,22 @@ bot.on('text', async (ctx) => {
     }
 });
 
-bot.launch().then(() => {
-    console.log("🤖 Bot do Telegram rodando...");
+process.on('unhandledRejection', (reason) => {
+    console.error('[UNHANDLED REJECTION]', reason);
 });
+
+process.on('uncaughtException', (err) => {
+    console.error('[UNCAUGHT EXCEPTION]', err);
+});
+
+bot.launch({ dropPendingUpdates: true })
+    .then(() => {
+        console.log("🤖 Bot do Telegram rodando...");
+    })
+    .catch((err) => {
+        console.error("❌ Falha ao iniciar bot do Telegram:", err);
+        process.exit(1);
+    });
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
