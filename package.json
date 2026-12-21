@@ -1,17 +1,14 @@
 {
-  "name": "XeonBot By SABIR7718",
-  "author": "SABIR7718",
+  "name": "tg-baileys-pairing",
+  "version": "1.0.0",
+  "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
-    "@sabir7718/log": "latest",
-    "@whiskeysockets/baileys": "latest",
-    "chalk": "^5.6.2",
-    "crypto": "^1.0.1",
-    "node-cache": "latest",
-    "node-telegram-bot-api": "^0.67.0",
-    "pino": "^10.3.0",
-    "ws": "^8.19.0"
+    "@whiskeysockets/baileys": "^6.7.0",
+    "node-cache": "^5.1.2",
+    "pino": "^9.0.0",
+    "telegraf": "^4.16.3"
   }
 }
