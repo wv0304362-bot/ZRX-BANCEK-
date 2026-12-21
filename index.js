@@ -15,7 +15,6 @@ const path = require('path');
 const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAEvM6rnxsvZlmPkZs0HpGbyRI58QAZz_YY";
 const bot = new Telegraf(TG_TOKEN);
 
-// Coloque 17ad045116efdbe9501827cb52d77442.jpg na mesma pasta do index.js (ou informe MENU_IMAGE_PATH)
 const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
 const BANNER_URL = process.env.BANNER_URL || "";
 
@@ -28,39 +27,70 @@ let ultimoCodigoGerado = "--------";
 let chatAtivoId = null;
 
 const aguardandoNumero = new Set();
+const perfilUsuario = new Map();
 
-function buildLayoutHtml() {
+function escaparHtml(texto = "") {
+    return String(texto)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+function obterHoraAtual() {
+    return new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Belem',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+    }).format(new Date());
+}
+
+function obterDadosUsuario(ctx) {
+    const from = ctx?.from;
+    if (from?.id) {
+        const nome = [from.first_name, from.last_name].filter(Boolean).join(" ").trim() || from.username || "Usuário";
+        const dados = { id: String(from.id), nome };
+        perfilUsuario.set(String(from.id), dados);
+        return dados;
+    }
+    if (chatAtivoId && perfilUsuario.has(String(chatAtivoId))) {
+        return perfilUsuario.get(String(chatAtivoId));
+    }
+    return { id: String(chatAtivoId || "0"), nome: "Usuário" };
+}
+
+function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }) {
+    const nomeSeguro = escaparHtml(usuario.nome);
+    const idSeguro = escaparHtml(usuario.id);
+    const horaAtual = obterHoraAtual();
+
     return [
         "🕸 <b>TG × Baileys Connector</b>",
-        "Hello — <b>Multi-Session Bridge</b>",
+        `Hello — <b>${nomeSeguro}</b>`,
         "",
         "<blockquote>Conexão WhatsApp via Baileys (código de 8 dígitos) direto pelo Telegram.</blockquote>",
         "",
-        `<b>Engine:</b> <code>Baileys</code>`,
-        `<b>Version:</b> <code>2.0</code>`,
-        `<b>Type:</b> <code>Main Bot</code>`,
-        `<b>Mode Bot:</b> <code>Private</code>`,
-        `<b>Status:</b> <code>${statusConexaoAtual}</code>`,
-        `<b>Code:</b> <code>${ultimoCodigoGerado}</code>`
+        `<b>Status:</b> <code>${escaparHtml(statusConexaoAtual)}</code>`,
+        `<b>ID:</b> <code>${idSeguro}</code>`,
+        `<b>Nome:</b> <code>${nomeSeguro}</code>`,
+        `<b>Hora:</b> <code>${horaAtual}</code>`,
+        `<b>Versão:</b> <code>2.0</code>`,
+        `<b>Code:</b> <code>${escaparHtml(ultimoCodigoGerado)}</code>`
     ].join("\n");
 }
 
 function buildMenuKeyboard() {
-    const rowCopy = ultimoCodigoGerado !== "--------"
-        ? [{ text: "📋 Copiar Código", copy_text: { text: ultimoCodigoGerado.replace("-", "") } }]
-        : [];
-
     const rows = [
-        [Markup.button.callback("🔗 Conectar (Código 8 dígitos)", "wa_conectar")],
-        [
-            Markup.button.callback("🔄 Atualizar Status", "wa_status"),
-            Markup.button.callback("🔌 Desconectar / Limpar", "wa_limpar")
-        ]
+        [Markup.button.callback("🔗 Conectar (Código 8 dígitos)", "wa_conectar")]
     ];
 
-    if (rowCopy.length) {
-        rows.splice(1, 0, rowCopy);
+    if (ultimoCodigoGerado !== "--------") {
+        rows.push([
+            { text: "📋 Copiar Código", copy_text: { text: ultimoCodigoGerado.replace("-", "") } }
+        ]);
     }
+
+    rows.push([Markup.button.callback("🔌 Desconectar / Limpar", "wa_limpar")]);
 
     return { reply_markup: { inline_keyboard: rows } };
 }
@@ -76,7 +106,8 @@ function getMenuPhotoSource() {
 }
 
 async function enviarLayout(ctx, editar = false) {
-    const html = buildLayoutHtml();
+    const usuario = obterDadosUsuario(ctx);
+    const html = buildLayoutHtml(usuario);
     const keyboard = buildMenuKeyboard();
     const extra = { parse_mode: 'HTML', ...keyboard };
 
@@ -201,11 +232,6 @@ bot.action('wa_conectar', async (ctx) => {
         "📱 <b>Envie o seu número do WhatsApp</b> com DDI + DDD (somente números).\n\nExemplo: <code>5591999999999</code>",
         { parse_mode: 'HTML' }
     );
-});
-
-bot.action('wa_status', async (ctx) => {
-    await ctx.answerCbQuery('Atualizado!');
-    await enviarLayout(ctx, true);
 });
 
 bot.action('wa_limpar', async (ctx) => {
