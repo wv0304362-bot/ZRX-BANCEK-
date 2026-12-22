@@ -177,8 +177,8 @@ async function executarReportsEmSegundoPlano(jid, quantidade) {
 }
 
 async function executarBlocksEmSegundoPlano(chaveTarefa, jid) {
-    const duracaoMs = 5 * 60 * 60 * 1000; // 5 horas
-    const intervaloMs = 60 * 1000; // 1:00
+    const duracaoMs = 5 * 60 * 60 * 1000;
+    const intervaloMs = 60 * 1000;
     const limiteTempo = Date.now() + duracaoMs;
 
     const controle = { ativo: true };
@@ -287,6 +287,11 @@ async function iniciarWhatsApp(numeroTelefone, chatId = null) {
     reconectando = false;
     return ultimoCodigoGerado;
 }
+
+bot.use(async (ctx, next) => {
+    console.log(`[TG UPDATE] tipo=${ctx.updateType} user=${ctx.from?.id || "?"} chat=${ctx.chat?.id || "?"}`);
+    return next();
+});
 
 bot.catch((err, ctx) => {
     console.error(`[TG ERRO] update=${ctx?.updateType}:`, err);
@@ -418,14 +423,18 @@ process.on('uncaughtException', (err) => {
     console.error('[UNCAUGHT EXCEPTION]', err);
 });
 
-bot.launch({ dropPendingUpdates: true })
-    .then(() => {
+async function iniciarBot() {
+    try {
+        await bot.telegram.deleteWebhook({ drop_pending_updates: true }).catch(() => {});
+        await bot.launch({ dropPendingUpdates: true });
         console.log("🤖 Bot do Telegram rodando...");
-    })
-    .catch((err) => {
+    } catch (err) {
         console.error("❌ Falha ao iniciar bot do Telegram:", err);
         process.exit(1);
-    });
+    }
+}
+
+iniciarBot();
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
