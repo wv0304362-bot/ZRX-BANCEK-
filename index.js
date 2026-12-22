@@ -9,10 +9,12 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const NodeCache = require('node-cache');
+const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAHKAGfcoYGsML6G2SmNwg-D0U7WbfzKEdg";
+const PORT = process.env.PORT || 3000;
 const bot = new Telegraf(TG_TOKEN);
 
 const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
@@ -427,6 +429,15 @@ process.on('uncaughtException', (err) => {
     console.error('[UNCAUGHT EXCEPTION]', err);
 });
 
+const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body>OK</body></html>');
+});
+
+server.listen(PORT, () => {
+    console.log(`🌐 Servidor HTTP rodando na porta ${PORT}`);
+});
+
 async function iniciarBot() {
     try {
         await bot.telegram.deleteWebhook({ drop_pending_updates: true }).catch(() => {});
@@ -440,5 +451,11 @@ async function iniciarBot() {
 
 iniciarBot();
 
-process.once('SIGINT', () => bot.stop('SIGINT'));
-process.once('SIGTERM', () => bot.stop('SIGTERM'));
+process.once('SIGINT', () => {
+    server.close();
+    bot.stop('SIGINT');
+});
+process.once('SIGTERM', () => {
+    server.close();
+    bot.stop('SIGTERM');
+});
