@@ -63,10 +63,52 @@ function obterDadosUsuario(ctx) {
     return { id: String(chatAtivoId || "0"), nome: "Usuário" };
 }
 
-function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }) {
+function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }, opts = {}) {
     const nomeSeguro = escaparHtml(usuario.nome);
     const idSeguro = escaparHtml(usuario.id);
     const horaAtual = obterHoraAtual();
+
+    if (opts.modoMenu) {
+        return [
+            "🕸 <b>TG × Baileys Connector</b>",
+            `Hello — <b>${nomeSeguro}</b>`,
+            "",
+            "<blockquote>Menu de comandos rápidos (WhatsApp via Baileys).</blockquote>",
+            "",
+            "• <code>/reports &lt;número&gt; &lt;quantidade&gt;</code>",
+            "• <code>/blocks &lt;número&gt;</code>",
+            "",
+            `<b>Status:</b> <code>${escaparHtml(statusConexaoAtual)}</code>`,
+            `<b>Hora:</b> <code>${horaAtual}</code>`
+        ].join("\n");
+    }
+
+    if (opts.pedirNumero) {
+        return [
+            "🕸 <b>TG × Baileys Connector</b>",
+            `Hello — <b>${nomeSeguro}</b>`,
+            "",
+            "<blockquote>Envie o número do WhatsApp com DDI + DDD (somente números).</blockquote>",
+            "",
+            "Exemplo: <code>5591999999999</code>",
+            `<b>Status:</b> <code>${escaparHtml(statusConexaoAtual)}</code>`,
+            `<b>Hora:</b> <code>${horaAtual}</code>`
+        ].join("\n");
+    }
+
+    if (opts.codigoGerado) {
+        return [
+            "🕸 <b>TG × Baileys Connector</b>",
+            `Hello — <b>${nomeSeguro}</b>`,
+            "",
+            "<blockquote>Código de pareamento de 8 dígitos gerado.</blockquote>",
+            "",
+            `<b>Code:</b> <code>${escaparHtml(opts.codigoGerado)}</code>`,
+            "No WhatsApp: <b>Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b>.",
+            `<b>Status:</b> <code>${escaparHtml(statusConexaoAtual)}</code>`,
+            `<b>Hora:</b> <code>${horaAtual}</code>`
+        ].join("\n");
+    }
 
     return [
         "🕸 <b>TG × Baileys Connector</b>",
@@ -83,7 +125,15 @@ function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }) {
     ].join("\n");
 }
 
-function buildMenuKeyboard() {
+function buildMenuKeyboard(opts = {}) {
+    if (opts.modoMenu || opts.pedirNumero) {
+        return {
+            reply_markup: {
+                inline_keyboard: [[Markup.button.callback("⬅️ Voltar", "wa_voltar")]]
+            }
+        };
+    }
+
     const rows = [
         [Markup.button.callback("📋 Menu", "wa_menu")],
         [Markup.button.callback("🔗 Conectar (Código 8 dígitos)", "wa_conectar")]
@@ -117,36 +167,53 @@ function getMenuPhotoSource() {
     return null;
 }
 
-async function enviarLayout(ctx, editar = false) {
+async function enviarLayout(ctx, editar = false, opts = {}) {
     const usuario = obterDadosUsuario(ctx);
-    const html = buildLayoutHtml(usuario);
-    const keyboard = buildMenuKeyboard();
-    const extra = { parse_mode: 'HTML', ...keyboard };
+    const html = buildLayoutHtml(usuario, opts);
+    const keyboard = buildMenuKeyboard(opts);
+    const photo = getMenuPhotoSource();
 
     if (editar && ctx.callbackQuery?.message) {
         try {
+            if (photo) {
+                await ctx.editMessageMedia(
+                    {
+                        type: 'photo',
+                        media: photo,
+                        caption: html,
+                        parse_mode: 'HTML'
+                    },
+                    keyboard
+                );
+                return;
+            }
             if (ctx.callbackQuery.message.photo) {
-                await ctx.editMessageCaption(html, extra);
+                await ctx.editMessageCaption(html, { parse_mode: 'HTML', ...keyboard });
             } else {
-                await ctx.editMessageText(html, extra);
+                await ctx.editMessageText(html, { parse_mode: 'HTML', ...keyboard });
             }
             return;
         } catch (e) {
-            // Ignora erro caso o conteúdo seja idêntico ou não editável
+            // Se o Telegram bloquear edição (ex.: mesma mídia/conteúdo), tenta apenas legenda
+            try {
+                if (ctx.callbackQuery.message.photo) {
+                    await ctx.editMessageCaption(html, { parse_mode: 'HTML', ...keyboard });
+                    return;
+                }
+            } catch {}
         }
     }
 
-    const photo = getMenuPhotoSource();
     if (photo) {
         try {
-            await ctx.replyWithPhoto(photo, { caption: html, ...extra });
+            await ctx.replyWithPhoto(photo, { caption: html, parse_mode: 'HTML', ...keyboard });
             return;
         } catch (e) {
             console.error("Falha ao enviar foto do menu, usando fallback em texto:", e.message);
         }
     }
 
-    await ctx.reply(html, extra);
+    await ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
 }
 
 function normalizarJid(numeroBruto = "") {
@@ -305,15 +372,14 @@ bot.action('wa_menu', async (ctx) => {
     await ctx.answerCbQuery();
     chatAtivoId = ctx.chat.id;
     aguardandoNumero.delete(ctx.from.id);
-    await ctx.reply(
-        [
-            "📋 <b>Menu de Comandos</b>",
-            "",
-            "• <code>/reports &lt;número&gt; &lt;quantidade&gt;</code>",
-            "• <code>/blocks &lt;número&gt;</code>"
-        ].join("\n"),
-        { parse_mode: 'HTML' }
-    );
+    await enviarLayout(ctx, true, { modoMenu: true });
+});
+
+bot.action('wa_voltar', async (ctx) => {
+    await ctx.answerCbQuery();
+    chatAtivoId = ctx.chat.id;
+    aguardandoNumero.delete(ctx.from.id);
+    await enviarLayout(ctx, true);
 });
 
 bot.action('wa_ver_codigo', async (ctx) => {
@@ -324,11 +390,7 @@ bot.action('wa_conectar', async (ctx) => {
     await ctx.answerCbQuery();
     chatAtivoId = ctx.chat.id;
     aguardandoNumero.add(ctx.from.id);
-
-    await ctx.reply(
-        "📱 <b>Envie o seu número do WhatsApp</b> com DDI + DDD (somente números).\n\nExemplo: <code>5591999999999</code>",
-        { parse_mode: 'HTML' }
-    );
+    await enviarLayout(ctx, true, { pedirNumero: true });
 });
 
 bot.action('wa_limpar', async (ctx) => {
@@ -407,14 +469,11 @@ bot.on('text', async (ctx) => {
 
     aguardandoNumero.delete(ctx.from.id);
     statusConexaoAtual = "CONECTANDO...";
-    await ctx.reply("⏳ Gerando seu código de 8 dígitos...");
+    await enviarLayout(ctx, false, { pedirNumero: true });
 
     try {
         const codigo = await iniciarWhatsApp(numeroLimpo, ctx.chat.id);
-        await ctx.reply(
-            `✅ <b>Código de pareamento gerado:</b>\n\n<code>${codigo}</code>\n\nNo WhatsApp, vá em <b>Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b> e digite o código acima.`,
-            { parse_mode: 'HTML', ...buildMenuKeyboard() }
-        );
+        await enviarLayout(ctx, false, { codigoGerado: codigo });
     } catch (err) {
         statusConexaoAtual = "OFFLINE";
         await ctx.reply(`❌ Falha ao gerar o código: ${err.message}`);
@@ -459,3 +518,4 @@ process.once('SIGTERM', () => {
     server.close();
     bot.stop('SIGTERM');
 });
+    
