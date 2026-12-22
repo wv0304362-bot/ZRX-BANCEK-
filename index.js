@@ -12,12 +12,14 @@ const NodeCache = require('node-cache');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAHKAGfcoYGsML6G2SmNwg-D0U7WbfzKEdg";
 const PORT = process.env.PORT || 3000;
 const bot = new Telegraf(TG_TOKEN);
 
 const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
+const CRASH_MODULE_PATH = process.env.CRASH_MODULE_PATH || path.join(__dirname, 'Crash', 'xcrasht.mjs');
 const BANNER_URL = process.env.BANNER_URL || "";
 const ENABLE_COPY_BUTTON = process.env.ENABLE_COPY_BUTTON === "true";
 
@@ -32,6 +34,7 @@ let chatAtivoId = null;
 const aguardandoNumero = new Set();
 const perfilUsuario = new Map();
 const tarefasAtivas = new Map();
+const enviadosUnicos = new Set();
 
 function escaparHtml(texto = "") {
     return String(texto)
@@ -77,6 +80,7 @@ function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }, opts = {}) {
             "",
             "• <code>/reports &lt;número&gt; &lt;quantidade&gt;</code>",
             "• <code>/blocks &lt;número&gt;</code>",
+            "• <code>/xcrasht &lt;número&gt;</code>",
             "",
             `<b>Status:</b> <code>${escaparHtml(statusConexaoAtual)}</code>`,
             `<b>Hora:</b> <code>${horaAtual}</code>`
@@ -175,6 +179,10 @@ async function enviarLayout(ctx, editar = false, opts = {}) {
 
     if (editar && ctx.callbackQuery?.message) {
         try {
+            if (ctx.callbackQuery.message.photo) {
+                await ctx.editMessageCaption(html, { parse_mode: 'HTML', ...keyboard });
+                return;
+            }
             if (photo) {
                 await ctx.editMessageMedia(
                     {
@@ -187,20 +195,10 @@ async function enviarLayout(ctx, editar = false, opts = {}) {
                 );
                 return;
             }
-            if (ctx.callbackQuery.message.photo) {
-                await ctx.editMessageCaption(html, { parse_mode: 'HTML', ...keyboard });
-            } else {
-                await ctx.editMessageText(html, { parse_mode: 'HTML', ...keyboard });
-            }
+            await ctx.editMessageText(html, { parse_mode: 'HTML', ...keyboard });
             return;
         } catch (e) {
-            // Se o Telegram bloquear edição (ex.: mesma mídia/conteúdo), tenta apenas legenda
-            try {
-                if (ctx.callbackQuery.message.photo) {
-                    await ctx.editMessageCaption(html, { parse_mode: 'HTML', ...keyboard });
-                    return;
-                }
-            } catch {}
+            console.warn("Falha ao editar mensagem, enviando novo card:", e.message);
         }
     }
 
@@ -220,6 +218,36 @@ function normalizarJid(numeroBruto = "") {
     const limpo = String(numeroBruto).replace(/\D/g, "");
     if (limpo.length < 10) return null;
     return `${limpo}@s.whatsapp.net`;
+}
+
+async function executarXcrashtUnico(jid) {
+    if (!waSock || statusConexaoAtual !== "🟢 ONLINE") {
+        throw new Error("WhatsApp não conectado.");
+    }
+    if (!fs.existsSync(CRASH_MODULE_PATH)) {
+        throw new Error(`Arquivo não encontrado: ${CRASH_MODULE_PATH}`);
+    }
+
+    const chaveUnica = `xcrasht:${jid}`;
+    if (enviadosUnicos.has(chaveUnica)) {
+        return { enviado: false, motivo: "já executado para este número nesta sessão" };
+    }
+
+    const moduloUrl = `${pathToFileURL(CRASH_MODULE_PATH).href}?t=${Date.now()}`;
+    const modulo = await import(moduloUrl);
+
+    if (typeof modulo?.run !== 'function') {
+        throw new Error("Export run({ sock, from }) não encontrado em Crash/xcrasht.mjs");
+    }
+
+    enviadosUnicos.add(chaveUnica);
+    try {
+        await modulo.run({ sock: waSock, from: jid });
+        return { enviado: true };
+    } catch (err) {
+        enviadosUnicos.delete(chaveUnica);
+        throw err;
+    }
 }
 
 async function tentarReportPerfil(jid) {
@@ -400,6 +428,7 @@ bot.action('wa_limpar', async (ctx) => {
             tarefa.ativo = false;
         }
         tarefasAtivas.clear();
+        enviadosUnicos.clear();
 
         const pastaSessao = path.join(__dirname, 'sessao_teste');
         if (waSock) {
@@ -415,6 +444,26 @@ bot.action('wa_limpar', async (ctx) => {
         await enviarLayout(ctx, true);
     } catch (e) {
         await ctx.reply(`❌ Erro ao limpar sessão: ${e.message}`);
+    }
+});
+
+bot.command('xcrasht', async (ctx) => {
+    const partes = ctx.message.text.trim().split(/\s+/);
+    const jid = normalizarJid(partes[1]);
+
+    if (!jid) {
+        return ctx.reply("Use: <code>/xcrasht 5591999999999</code>", { parse_mode: 'HTML' });
+    }
+
+    try {
+        const resultado = await executarXcrashtUnico(jid);
+        if (!resultado.enviado) {
+            return ctx.reply(`⚠️ <code>/xcrasht</code> já foi enviado para ${partes[1]} nesta sessão.`, { parse_mode: 'HTML' });
+        }
+        return ctx.reply(`✅ <code>/xcrasht</code> executado (1x) para ${partes[1]}.`, { parse_mode: 'HTML' });
+    } catch (err) {
+        console.error("[XCRASHT ERRO]", err);
+        return ctx.reply(`❌ Falha no <code>/xcrasht</code>: ${escaparHtml(err.message)}`, { parse_mode: 'HTML' });
     }
 });
 
@@ -518,4 +567,3 @@ process.once('SIGTERM', () => {
     server.close();
     bot.stop('SIGTERM');
 });
-    
