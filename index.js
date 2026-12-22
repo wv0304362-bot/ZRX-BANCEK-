@@ -12,7 +12,7 @@ const NodeCache = require('node-cache');
 const fs = require('fs');
 const path = require('path');
 
-const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAEvM6rnxsvZlmPkZs0HpGbyRI58QAZz_YY";
+const TG_TOKEN = process.env.TG_TOKEN || "8622724732:AAHKAGfcoYGsML6G2SmNwg-D0U7WbfzKEdg";
 const bot = new Telegraf(TG_TOKEN);
 
 const MENU_IMAGE_PATH = process.env.MENU_IMAGE_PATH || path.join(__dirname, '17ad045116efdbe9501827cb52d77442.jpg');
@@ -77,17 +77,13 @@ function buildLayoutHtml(usuario = { id: "0", nome: "Usuário" }) {
         `<b>Nome:</b> <code>${nomeSeguro}</code>`,
         `<b>Hora:</b> <code>${horaAtual}</code>`,
         `<b>Versão:</b> <code>2.0</code>`,
-        `<b>Code:</b> <code>${escaparHtml(ultimoCodigoGerado)}</code>`,
-        "",
-        "<b>Comandos:</b>",
-        "• <code>/reports &lt;número&gt; &lt;quantidade&gt;</code>",
-        "• <code>/blocks &lt;número&gt;</code>"
+        `<b>Code:</b> <code>${escaparHtml(ultimoCodigoGerado)}</code>`
     ].join("\n");
 }
 
 function buildMenuKeyboard() {
     const rows = [
-        [Markup.button.callback("🏠 Menu Principal", "wa_menu")],
+        [Markup.button.callback("📋 Menu", "wa_menu")],
         [Markup.button.callback("🔗 Conectar (Código 8 dígitos)", "wa_conectar")]
     ];
 
@@ -307,7 +303,15 @@ bot.action('wa_menu', async (ctx) => {
     await ctx.answerCbQuery();
     chatAtivoId = ctx.chat.id;
     aguardandoNumero.delete(ctx.from.id);
-    await enviarLayout(ctx, false);
+    await ctx.reply(
+        [
+            "📋 <b>Menu de Comandos</b>",
+            "",
+            "• <code>/reports &lt;número&gt; &lt;quantidade&gt;</code>",
+            "• <code>/blocks &lt;número&gt;</code>"
+        ].join("\n"),
+        { parse_mode: 'HTML' }
+    );
 });
 
 bot.action('wa_ver_codigo', async (ctx) => {
